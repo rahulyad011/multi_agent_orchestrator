@@ -1,14 +1,23 @@
 #!/bin/bash
 
 # Script to start all agents in the multi-agent orchestrator system
-# Make sure to set GOOGLE_API_KEY environment variable before running
+# Loads environment variables from .env file if it exists
 
 echo "Starting Multi-Agent Orchestrator System..."
 echo "=========================================="
 
+# Load environment variables from .env file if it exists
+if [ -f .env ]; then
+    echo "Loading environment variables from .env file..."
+    export $(grep -v '^#' .env | xargs)
+else
+    echo "Warning: .env file not found. Using system environment variables."
+fi
+
 # Check for API key
 if [ -z "$GOOGLE_API_KEY" ]; then
     echo "ERROR: GOOGLE_API_KEY environment variable is not set"
+    echo "Please create a .env file with GOOGLE_API_KEY or set it as an environment variable"
     exit 1
 fi
 
@@ -18,12 +27,37 @@ start_agent() {
     local cmd=$2
     echo "Starting $name..."
     $cmd > "logs/${name}.log" 2>&1 &
-    echo $! > "logs/${name}.pid"
+    local parent_pid=$!
+    # Wait a moment for the Python process to start, then find its PID
+    sleep 1
+    # Find the actual Python process (child of uv run or direct python)
+    local python_pid=$(ps -o pid= -p $parent_pid 2>/dev/null)
+    if [ -z "$python_pid" ]; then
+        python_pid=$parent_pid
+    fi
+    # Try to find child Python process
+    local child_pid=$(pgrep -P $parent_pid 2>/dev/null | head -1)
+    if [ -n "$child_pid" ]; then
+        python_pid=$child_pid
+    fi
+    echo $python_pid > "logs/${name}.pid"
     sleep 2
 }
 
 # Create logs directory
 mkdir -p logs
+
+# Start MCP Server (required for RAG, SQL, Web Search agents)
+echo ""
+echo "Starting MCP Server..."
+echo "---------------------"
+
+start_agent "mcp_server" "uv run python -m mcp_server --port 10100"
+
+# Wait for MCP server to start
+echo ""
+echo "Waiting for MCP server to initialize..."
+sleep 3
 
 # Start sub-agents
 echo ""
@@ -73,15 +107,16 @@ echo "All agents started!"
 echo "==================="
 echo ""
 echo "Agent Status:"
-echo "  - Orchestrator: http://localhost:8001/"
-echo "  - Text Master: http://localhost:8002/"
-echo "  - Image Master: http://localhost:8003/"
-echo "  - RAG Agent: http://localhost:8011/"
-echo "  - SQL Agent: http://localhost:8012/"
-echo "  - Web Search Agent: http://localhost:8013/"
-echo "  - Classification Agent: http://localhost:8021/"
-echo "  - Detection Agent: http://localhost:8022/"
-echo "  - Caption Agent: http://localhost:8023/"
+  echo "  - MCP Server: http://localhost:10100/ (Document Server)"
+  echo "  - Orchestrator: http://localhost:8001/"
+  echo "  - Text Master: http://localhost:8002/"
+  echo "  - Image Master: http://localhost:8003/"
+  echo "  - RAG Agent: http://localhost:8011/"
+  echo "  - SQL Agent: http://localhost:8012/"
+  echo "  - Web Search Agent: http://localhost:8013/"
+  echo "  - Classification Agent: http://localhost:8021/"
+  echo "  - Detection Agent: http://localhost:8022/"
+  echo "  - Caption Agent: http://localhost:8023/"
 echo ""
 echo "To start the Streamlit app, run:"
 echo "  uv run streamlit run streamlit_app.py"

@@ -98,11 +98,20 @@ pip install -e .
 
 ### Set Environment Variables
 
-Set environment variables:
+Create a `.env` file in the project root with your environment variables:
+
 ```bash
-export GOOGLE_API_KEY="your-api-key"
-export MCP_SERVER_URL="http://localhost:10100/sse"  # Optional, defaults shown
+# Copy the example file
+cp .env.example .env
+
+# Edit .env and add your API key
+# GOOGLE_API_KEY=your-api-key
+# MCP_SERVER_URL=http://localhost:10100/sse  # Optional, defaults shown
 ```
+
+The `.env` file is automatically loaded by all Python modules using `python-dotenv`. The `start_all.sh` script also loads variables from `.env` if present.
+
+**Note:** The `.env` file is gitignored, so your API keys won't be committed to version control.
 
 ## Running the System
 
@@ -112,7 +121,7 @@ The easiest way to start all agents at once is using the provided shell scripts:
 
 1. **Make the scripts executable** (first time only):
 ```bash
-chmod +x start_all.sh stop_all.sh
+chmod +x start_all.sh stop_all.sh check_status.sh
 ```
 
 2. **Start all agents:**
@@ -127,12 +136,23 @@ This script will:
 - Create log files in the `logs/` directory
 - Display the status and URLs of all agents
 
-3. **Start the Streamlit app** (in a separate terminal):
+3. **Check agent status:**
+```bash
+./check_status.sh
+```
+
+This will show you:
+- Which agents are running (by PID file and port)
+- Process details for all agent processes
+- Port status for all agent ports
+- Quick reference commands
+
+4. **Start the Streamlit app** (in a separate terminal):
 ```bash
 uv run streamlit run streamlit_app.py
 ```
 
-4. **Stop all agents:**
+5. **Stop all agents:**
 ```bash
 ./stop_all.sh
 ```
@@ -150,38 +170,38 @@ Start all sub-agents first (they need to be running before master agents):
 **Text Sub-Agents:**
 ```bash
 # Terminal 1: RAG Agent
-uv run python -m sub_agents.rag_agent --port 8011
+uv run python3 -m sub_agents.rag_agent --port 8011
 
 # Terminal 2: SQL Agent
-uv run python -m sub_agents.sql_agent --port 8012
+uv run python3 -m sub_agents.sql_agent --port 8012
 
 # Terminal 3: Web Search Agent
-uv run python -m sub_agents.web_search_agent --port 8013
+uv run python3 -m sub_agents.web_search_agent --port 8013
 ```
 
 **Image Sub-Agents:**
 ```bash
 # Terminal 4: Classification Agent
-uv run python -m sub_agents.image_classification_agent --port 8021
+uv run python3 -m sub_agents.image_classification_agent --port 8021
 
 # Terminal 5: Detection Agent
-uv run python -m sub_agents.object_detection_agent --port 8022
+uv run python3 -m sub_agents.object_detection_agent --port 8022
 
 # Terminal 6: Caption Agent
-uv run python -m sub_agents.image_caption_agent --port 8023
+uv run python3 -m sub_agents.image_caption_agent --port 8023
 ```
 
 ### Step 2: Start Master Agents
 
 ```bash
 # Terminal 7: Text Master Agent
-uv run python -m text_master --port 8002 \
+uv run python3 -m text_master --port 8002 \
   --rag-agent-url http://localhost:8011/ \
   --sql-agent-url http://localhost:8012/ \
   --web-search-agent-url http://localhost:8013/
 
 # Terminal 8: Image Master Agent
-uv run python -m image_master --port 8003 \
+uv run python3 -m image_master --port 8003 \
   --classification-agent-url http://localhost:8021/ \
   --detection-agent-url http://localhost:8022/ \
   --caption-agent-url http://localhost:8023/
@@ -191,7 +211,7 @@ uv run python -m image_master --port 8003 \
 
 ```bash
 # Terminal 9: Orchestrator Agent
-uv run python -m orchestrator --port 8001 \
+uv run python3 -m orchestrator --port 8001 \
   --text-agent-url http://localhost:8002/ \
   --image-agent-url http://localhost:8003/
 ```
@@ -213,8 +233,8 @@ source .venv/bin/activate  # On macOS/Linux
 # or
 .venv\Scripts\activate  # On Windows
 
-# Then run commands with python -m as shown in the original instructions
-python -m sub_agents.rag_agent --port 8011
+# Then run commands with python3 -m as shown in the original instructions
+python3 -m sub_agents.rag_agent --port 8011
 # etc.
 ```
 
@@ -241,15 +261,20 @@ The Streamlit app will open in your browser at `http://localhost:8501`.
 
 ### Environment Variables
 
+Environment variables can be set in a `.env` file in the project root (recommended) or as system environment variables. The `.env` file is automatically loaded by all Python modules.
+
 - `GOOGLE_API_KEY`: Required for Gemini API access
 - `GOOGLE_GENAI_USE_VERTEXAI`: Set to "TRUE" to use Vertex AI
 - `LITELLM_MODEL`: Model to use (default: `gemini/gemini-2.0-flash-exp`)
 - `GEMINI_MODEL`: Model for ADK agents (default: `gemini-2.0-flash-exp`)
 - `MCP_SERVER_URL`: MCP server URL for text agents (default: `http://localhost:10100/sse`)
 
+See `.env.example` for a template.
+
 ### Port Configuration
 
 Default ports:
+- MCP Server: 10100 (Document retrieval for text agents)
 - Orchestrator: 8001
 - Text Master: 8002
 - Image Master: 8003
@@ -262,12 +287,49 @@ Default ports:
 
 All ports can be customized via command-line arguments.
 
-## MCP Tools
+## MCP Server
 
-The text sub-agents (RAG, SQL, Web Search) use MCP (Model Context Protocol) tools. Ensure you have an MCP server running that provides:
-- Document retrieval tools (for RAG)
-- Database/SQL tools (for SQL agent)
-- Web search tools (for Web Search agent)
+The text sub-agents (RAG, SQL, Web Search) use MCP (Model Context Protocol) tools for enhanced capabilities.
+
+### Quick Start
+
+The MCP server is **automatically started** when you run `./start_all.sh`.
+
+To start it manually:
+
+```bash
+# Using UV (recommended)
+uv run python -m mcp_server
+
+# Or with custom port
+uv run python -m mcp_server --port 10100
+```
+
+### MCP Tools Provided
+
+- **Document retrieval tools** (for RAG agent)
+- Search documents by keyword
+- Retrieve specific documents by ID
+- List all available documents
+
+### Adding Your Documents
+
+Edit `mcp_server/server.py` to add your own documents. See [mcp_server/README.md](mcp_server/README.md) for details.
+
+### Testing MCP Server
+
+```bash
+# Check status
+curl http://localhost:10100/
+
+# List documents
+curl http://localhost:10100/documents
+
+# Test search
+curl -X POST http://localhost:10100/tools/call \
+  -H "Content-Type: application/json" \
+  -d '{"name": "search_documents", "arguments": {"query": "AI"}}'
+```
 
 ## Features
 
@@ -292,8 +354,9 @@ The text sub-agents (RAG, SQL, Web Search) use MCP (Model Context Protocol) tool
    - Verify MCP server provides required tools
 
 3. **API Key Issues:**
-   - Verify GOOGLE_API_KEY is set correctly
+   - Verify GOOGLE_API_KEY is set in `.env` file or as environment variable
    - Check API key permissions
+   - Ensure `.env` file exists and is in the project root
 
 ## License
 

@@ -49,10 +49,12 @@ class OrchestratorAgentExecutor(AgentExecutor):
         event_queue: EventQueue,
     ) -> None:
         """Execute orchestrator agent request."""
+        logger.info('Orchestrator execute called')
         if not self.agent:
             await self.initialize()
 
         query = context.get_user_input()
+        logger.info(f'User input: {query}')
         task = context.current_task
         if not task:
             task = new_task(context.message)
@@ -123,7 +125,10 @@ class OrchestratorAgentExecutor(AgentExecutor):
                     )
 
         except Exception as e:
+            import traceback
+            error_traceback = traceback.format_exc()
             logger.error(f'Error in orchestrator execution: {e}')
+            logger.error(f'Traceback: {error_traceback}')
             await updater.update_status(
                 TaskState.failed,
                 new_agent_text_message(

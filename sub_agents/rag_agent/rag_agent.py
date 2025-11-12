@@ -27,22 +27,27 @@ class RAGAgent:
     async def initialize(self):
         """Initialize the RAG agent with MCP tools."""
         # Get MCP tools
-        tools = await MCPToolset(
-            connection_params=SseServerParams(url=self.mcp_server_url)
-        ).get_tools()
+        try:
+            tools = await MCPToolset(
+                connection_params=SseServerParams(url=self.mcp_server_url)
+            ).get_tools()
 
-        logger.info(f'Loaded {len(tools)} MCP tools for RAG agent')
-        for tool in tools:
-            logger.info(f'  - {tool.name}')
+            logger.info(f'Loaded {len(tools)} MCP tools for RAG agent')
+            for tool in tools:
+                logger.info(f'  - {tool.name}')
+        except Exception as e:
+            logger.warning(f'Failed to load MCP tools from {self.mcp_server_url}: {e}')
+            logger.warning('RAG agent will work without MCP tools, but document retrieval will be limited.')
+            tools = []  # Continue without tools
 
         generate_content_config = genai_types.GenerateContentConfig(
             temperature=0.0
         )
         model = os.getenv('LITELLM_MODEL', 'gemini/gemini-2.0-flash-exp')
 
-        self.agent = Agent(
-            name='RAGAgent',
-            instruction="""
+        # Adjust instructions based on whether we have MCP tools
+        if tools:
+            instruction = """
             You are a RAG (Retrieval-Augmented Generation) Agent specialized in 
             document retrieval and knowledge base queries. You use MCP tools to 
             search and retrieve information from document stores and knowledge bases.
@@ -54,10 +59,25 @@ class RAGAgent:
             4. Cite sources when possible
             
             Always use the MCP tools available to you for document retrieval.
-            """,
+            """
+        else:
+            instruction = """
+            You are a RAG (Retrieval-Augmented Generation) Agent. 
+            
+            NOTE: MCP tools for document retrieval are currently not available.
+            When answering queries, provide helpful information based on your training data,
+            but acknowledge that you cannot access external document stores at this time.
+            
+            Start your responses with: "Note: Document retrieval tools are not available. 
+            Based on general knowledge: " and then provide your answer.
+            """
+        
+        self.agent = Agent(
+            name='RAGAgent',
+            instruction=instruction,
             model=LiteLlm(model=model),
             generate_content_config=generate_content_config,
-            tools=tools,
+            tools=tools if tools else [],
             disallow_transfer_to_parent=True,
             disallow_transfer_to_peers=True,
         )
@@ -87,35 +107,67 @@ class RAGAgent:
                 role='user', parts=[genai_types.Part.from_text(text=query)]
             )
 
+            accumulated_text = ''
+            seen_status = False
+
             async for event in self.runner.run_async(
                 user_id='rag_user', session_id=session_id, new_message=content
             ):
+                # Check if event has content parts with text
+                if hasattr(event, 'content') and event.content:
+                    if hasattr(event.content, 'parts'):
+                        for part in event.content.parts:
+                            if hasattr(part, 'text') and part.text:
+                                # Stream text chunks as they come
+                                chunk_text = part.text
+                                if chunk_text:
+                                    accumulated_text += chunk_text
+                                    yield {
+                                        'is_task_complete': False,
+                                        'content': chunk_text,
+                                    }
+
+                # Check for tool calls or intermediate status
+                if not event.is_final_response() and not seen_status:
+                    # Show status when searching/processing
+                    if hasattr(event, 'tool_calls') or hasattr(event, 'function_calls'):
+                        yield {
+                            'is_task_complete': False,
+                            'content': '\n[Searching documents and retrieving relevant chunks...]\n',
+                        }
+                        seen_status = True
+
+                # Final response
                 if event.is_final_response():
-                    response_text = '\n'.join(
-                        [
-                            p.text
-                            for p in event.content.parts
-                            if hasattr(p, 'text') and p.text
-                        ]
-                    )
+                    # Yield any remaining text
+                    if accumulated_text:
+                        # Final chunk if there's any remaining content
+                        final_text = '\n'.join(
+                            [
+                                p.text
+                                for p in event.content.parts
+                                if hasattr(p, 'text') and p.text
+                            ]
+                        )
+                        if final_text and final_text not in accumulated_text:
+                            yield {
+                                'is_task_complete': False,
+                                'content': final_text,
+                            }
+                    
                     yield {
                         'is_task_complete': True,
-                        'require_user_input': False,
-                        'content': response_text,
+                        'content': '',
                     }
                     break
-                else:
-                    yield {
-                        'is_task_complete': False,
-                        'require_user_input': False,
-                        'content': 'Searching documents...',
-                    }
 
         except Exception as e:
-            logger.error(f'Error in RAG agent: {e}')
+            logger.error(f'Error in RAG agent: {e}', exc_info=True)
+            error_msg = f'Error processing query: {str(e)}'
+            if 'Connection' in str(e) or 'refused' in str(e).lower():
+                error_msg += '\n\nNote: MCP server may not be running. Please ensure the MCP server is available at the configured URL.'
             yield {
                 'is_task_complete': True,
-                'require_user_input': False,
-                'content': f'Error: {str(e)}',
+                'content': error_msg,
             }
 

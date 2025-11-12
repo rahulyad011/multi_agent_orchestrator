@@ -5,15 +5,13 @@ from typing import override
 
 from a2a.server.agent_execution import AgentExecutor, RequestContext
 from a2a.server.events import EventQueue
-from a2a.server.tasks import TaskUpdater
 from a2a.types import (
-    Part,
-    Task,
+    TaskArtifactUpdateEvent,
     TaskState,
-    TextPart,
-    UnsupportedOperationError,
+    TaskStatus,
+    TaskStatusUpdateEvent,
 )
-from a2a.utils import new_agent_text_message, new_task
+from a2a.utils import new_text_artifact
 from a2a.utils.errors import ServerError
 from .rag_agent import RAGAgent
 
@@ -34,48 +32,46 @@ class RAGAgentExecutor(AgentExecutor):
     ) -> None:
         """Execute RAG agent request."""
         query = context.get_user_input()
-        task = context.current_task
-        if not task:
-            task = new_task(context.message)
-            await event_queue.enqueue_event(task)
-
-        updater = TaskUpdater(event_queue, task.id, task.context_id)
+        if not context.message:
+            raise Exception('No message provided')
 
         try:
-            async for item in self.agent.stream(query, task.context_id):
-                if item['is_task_complete']:
-                    await updater.add_artifact(
-                        [Part(root=TextPart(text=item['content']))],
-                        name='response',
-                    )
-                    await updater.complete()
+            async for event in self.agent.stream(query, context.context_id):
+                message = TaskArtifactUpdateEvent(
+                    context_id=context.context_id,  # type: ignore
+                    task_id=context.task_id,  # type: ignore
+                    artifact=new_text_artifact(
+                        name='current_result',
+                        text=event['content'],
+                    ),
+                )
+                await event_queue.enqueue_event(message)
+                if event['is_task_complete']:
                     break
-                else:
-                    await updater.update_status(
-                        TaskState.working,
-                        new_agent_text_message(
-                            item['content'],
-                            task.context_id,
-                            task.id,
-                        ),
-                    )
+
+            status = TaskStatusUpdateEvent(
+                context_id=context.context_id,  # type: ignore
+                task_id=context.task_id,  # type: ignore
+                status=TaskStatus(state=TaskState.completed),
+                final=True,
+            )
+            await event_queue.enqueue_event(status)
 
         except Exception as e:
             logger.error(f'Error in RAG agent execution: {e}')
-            await updater.update_status(
-                TaskState.failed,
-                new_agent_text_message(
-                    f'Error: {str(e)}',
-                    task.context_id,
-                    task.id,
-                ),
+            status = TaskStatusUpdateEvent(
+                context_id=context.context_id,  # type: ignore
+                task_id=context.task_id,  # type: ignore
+                status=TaskStatus(state=TaskState.failed),
+                final=True,
             )
+            await event_queue.enqueue_event(status)
             raise ServerError(error=ValueError(f'Execution error: {e}')) from e
 
     @override
     async def cancel(
         self, context: RequestContext, event_queue: EventQueue
-    ) -> Task | None:
+    ) -> None:
         """Cancel not supported."""
-        raise ServerError(error=UnsupportedOperationError())
+        raise Exception('cancel not supported')
 

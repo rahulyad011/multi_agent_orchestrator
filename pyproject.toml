@@ -10,6 +10,7 @@ dependencies = [
     "httpx>=0.28.1",
     "google-adk>=0.1.0",
     "google-genai>=0.2.0",
+    "litellm>=1.0.0",
     "pillow>=10.0.0",
     "uvicorn>=0.34.2",
     "click>=8.1.8",
@@ -27,5 +28,6 @@ packages = [
     "image_master",
     "text_master",
     "sub_agents",
+    "mcp_server",
 ]
 
