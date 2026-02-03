@@ -1,0 +1,23 @@
+# Jupyter Notebook Requirements
+# Install with: uv pip install -r notebooks/requirements.txt
+# Or: pip install -r notebooks/requirements.txt
+
+# Core Jupyter
+jupyter>=1.0.0
+notebook>=7.0.0
+ipython>=8.12.0
+ipykernel>=6.25.0
+
+# Optional but recommended
+jupyterlab>=4.0.0  # Modern Jupyter interface
+ipywidgets>=8.0.0  # Interactive widgets
+matplotlib>=3.7.0  # Plotting (if needed)
+pandas>=2.0.0      # Data manipulation (if needed)
+
+# Already in main requirements, but listed for clarity
+# These should be installed via the main pyproject.toml
+# httpx>=0.28.1
+# python-dotenv>=1.1.0
+# google-adk>=0.1.0
+# google-genai>=0.2.0
+# a2a-sdk[http-server]>=0.3.0

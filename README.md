@@ -358,6 +358,43 @@ curl -X POST http://localhost:10100/tools/call \
    - Check API key permissions
    - Ensure `.env` file exists and is in the project root
 
+## 📓 Interactive Notebooks
+
+Explore the system interactively with Jupyter notebooks! The `notebooks/` directory contains comprehensive notebooks for learning, testing, and developing with the Multi-Agent Orchestrator.
+
+### Quick Start with Notebooks
+
+```bash
+# Install Jupyter
+uv pip install jupyter notebook ipython
+
+# Start the notebook
+cd notebooks/
+./start_notebook.sh
+```
+
+### Available Notebooks
+
+- **`multi_agent_orchestrator_playground.ipynb`**: Complete interactive guide covering:
+  - System architecture deep dive
+  - MCP Server testing
+  - Sub-agent exploration (RAG, SQL, Web Search, Image agents)
+  - Master agent coordination
+  - A2A protocol communication
+  - End-to-end testing
+  - Custom agent development
+
+### What You Can Do
+
+- ✅ Test individual components interactively
+- ✅ Understand agent routing decisions
+- ✅ Experiment with MCP tools
+- ✅ Create custom agents
+- ✅ Debug system behavior
+- ✅ Learn A2A protocol
+
+See [notebooks/README.md](notebooks/README.md) for setup and usage.
+
 ## License
 
 See main project LICENSE file.
